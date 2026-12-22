@@ -284,8 +284,8 @@ public final class Recorder implements TcTrace {
                 }
                 lines.add(plain(pad + "}"));
             }
-            case S.Loop(var label, var b) -> {
-                lines.add(plain(pad + "loop " + label + " {"));
+            case S.Loop(var label, var b, var unroll) -> {
+                lines.add(plain(pad + "loop " + label + (unroll ? " [unroll]" : "") + " {"));
                 statements(b, depth + 1, lines, printer);
                 lines.add(plain(pad + "}"));
             }

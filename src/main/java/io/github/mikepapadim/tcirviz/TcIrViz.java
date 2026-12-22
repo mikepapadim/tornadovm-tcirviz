@@ -104,7 +104,7 @@ public final class TcIrViz {
                     --no-open                             do not open a browser
                     --classpath CP                        an application's classes: open its kernels
                     --sourcepath SP                       its sources (also found in *-sources.jar)
-                  tcirviz --json File.java [--method m] [--backend cuda|opencl|metal] [--arg name=value ...]
+                  tcirviz --json File.java [--method m] [--backend cuda|opencl|metal|hip] [--arg name=value ...]
                          [--target name=value ...]        print the compilation trace as JSON; --arg fixes
                                                           a scalar argument, as the UI's Arguments do;
                                                           --target sets a target option, as in

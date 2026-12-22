@@ -2,7 +2,7 @@
 
 An interactive explorer for **TC**, TornadoVM's kernel compiler. Type a Java kernel and watch
 it become GPU code, one stage at a time. You can follow any line, bytecode or IR value through
-every stage to the CUDA, OpenCL or Metal statement it ends up in.
+every stage to the CUDA, OpenCL, Metal or HIP statement it ends up in.
 
 ```
 tornado --tcirviz [MyKernels.java]
@@ -16,11 +16,11 @@ It opens `http://127.0.0.1:7878/` in the browser. Compilation is headless, so no
 
 | | |
 |---|---|
-| **Java** | An editor with twelve examples: @Parallel loops, KernelContext (thread ids, local memory, barriers, atomics) and TileContext. Lines that reach the generated code are marked in the gutter. |
+| **Java** | An editor with seventeen examples: @Parallel loops, KernelContext (thread ids, local memory, barriers, atomics) and TileContext. Lines that reach the generated code are marked in the gutter. |
 | **Bytecode** | What `javac` produced, with each bytecode index (bci) tied to its Java line. |
 | **TC IR** | Shown after every pipeline stage (frontend, inline, specialise, parallel loops, legality, ABI lowering, ...) and after **every optimisation pass** (canonicalize, cfg-simplify, dce, unroll, gvn, licm, math-peepholes), with the IR size and time of each. |
 | **Structured IR** | The kernel after SSA destruction and control-flow structuring: if/while/break, still target-neutral. |
-| **Target code** | CUDA C++, OpenCL C or Metal Shading Language, exactly as the TornadoVM runtime would install it. |
+| **Target code** | CUDA C++, OpenCL C, Metal Shading Language or HIP C++, exactly as the TornadoVM runtime would install it. |
 | **PTX and SASS** | On CUDA: the target code compiled by NVRTC as the runtime compiles it, then disassembled, with registers, spills and shared memory per kernel. Each instruction is tied to its Java line. |
 
 **Follow anything.** Click a Java line, a bytecode, an IR value (`%x`) or a line of target code:
@@ -57,8 +57,8 @@ removed.
 bounds and folded sizes appear. Object arguments such as `Matrix2DFloat` are built for real, and
 their device layouts come from the runtime's own `FieldLayout`, exactly as when a kernel runs.
 
-**Targets.** Switch between CUDA (with the compute capability, fp64 and fp16 as options), OpenCL and
-Metal. See [docs/architecture.md](docs/architecture.md) for adding a target.
+**Targets.** Switch between CUDA (with the compute capability, fp64 and fp16 as options), OpenCL,
+Metal and HIP (with the GPU architecture as an option). See [docs/architecture.md](docs/architecture.md) for adding a target.
 
 **TileContext kernels** compile to CUDA Tile C++, so they are shown on CUDA whichever target is
 selected. The *Tiles* stage gives every view and tile its static shape (`tileview<F16, 32, 32>`,
@@ -72,10 +72,13 @@ plain form (set `rows` to 64 and `columns` to 100, then 256).
 offers to compile for the capability the message names. *TileFP8* shows how FP8 operations widen to
 float and round back with `ct::element_cast`.
 
+**MathDx Tile.** `TileContext.solver()`, `blas()` and `fft()` compile to cuSolverDx, cuBLASDx and cuFFTDx
+calls inside the tile kernel. Try *TileMathDx*. PTX for these needs CUDA 13.5 and the MathDx Tile package.
+
 **Kernels launched from the GPU.** `KernelContext.launch` (CUDA Dynamic Parallelism) compiles the
 child into the same CUDA module as a kernel of its own, listed by the function selector; the parent's
 CUDA source shows the `child<<<grid, block>>>` launch and its check. Try *DynamicParallelism*: one
-parent thread per row of a ragged matrix launches a grid sized to that row. OpenCL and Metal refuse
+parent thread per row of a ragged matrix launches a grid sized to that row. OpenCL, Metal and HIP refuse
 it (TC-E4016). The kernel picker lists public methods first, so it opens on the entry point.
 
 **PTX and SASS.** On CUDA, two more steps follow the target source: the PTX NVRTC makes of it
@@ -96,9 +99,10 @@ Without them the step says what is missing. TileContext kernels need a CUDA 13 t
 
 ## Install
 
-You need a TornadoVM SDK 8.0.0 or newer, built from [beehive-lab/TornadoVM](https://github.com/beehive-lab/TornadoVM)
-(`develop`, whose compiler is TC), and JDK 21 or newer. Tested against `develop` at 733af65 on CUDA,
-OpenCL and Metal.
+You need a TornadoVM SDK 8.3.1 or newer, built from [beehive-lab/TornadoVM](https://github.com/beehive-lab/TornadoVM)
+(`develop`, whose compiler is TC), and JDK 21 or newer. Tested against `develop` at fcac1de (8.3.2-dev) with JDK 21 and the 8.3.1 release with JDK 25,
+on CUDA, OpenCL, Metal and HIP. Build it for the SDK you use: a `jdk21` SDK needs JDK 21, a `jdk22plus`
+one JDK 22 or newer.
 
 ```bash
 source ~/TornadoVM/setvars.sh               # TORNADOVM_HOME, JAVA_HOME
@@ -108,7 +112,7 @@ tornado --tcirviz --params "--port 9000 --no-open"
 ```
 
 Without the launcher, run `bin/tcirviz [File.java] [--port N] [--no-open]`. To print the trace as
-JSON for scripts, run `bin/tcirviz --json File.java [--method m] [--backend cuda|opencl|metal] [--arg name=value ...]`;
+JSON for scripts, run `bin/tcirviz --json File.java [--method m] [--backend cuda|opencl|metal|hip] [--arg name=value ...]`;
 `--arg` fixes a scalar argument, as the *Arguments* row does; `--target computeCapability=90` sets a target option.
 
 ### With `java` and the SDK's argfile
@@ -158,7 +162,7 @@ There are no dependencies beyond the JDK and the SDK's jars:
 ./test.sh
 ```
 
-It compiles every example for CUDA, OpenCL and Metal and validates each trace with
+It compiles every example for CUDA, OpenCL, Metal and HIP and validates each trace with
 `tools/check-trace.py`: every stage kind is present, lines are linked and values are known. When
 Chrome and Node are available, it also drives the UI headlessly (`tools/ui-check.mjs`, over the
 DevTools protocol) and fails on any console error. Chrome is found as `google-chrome`, `chromium`,
