@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Headless checks: every example compiles on CUDA, OpenCL and Metal with a complete, linked trace; then,
+# Headless checks: every example compiles on CUDA, OpenCL, Metal and HIP with a complete, linked trace; then,
 # when Chrome is present, the UI is driven end to end (tools/ui-check.mjs) and must log no errors.
 set -euo pipefail
 cd "$(dirname "$0")"
 ./build.sh >/dev/null
 fail=0
 for f in src/main/resources/tcirviz/examples/*.java; do
-  for b in cuda opencl metal; do
+  for b in cuda opencl metal hip; do
     case "$(basename "$f")/$b" in
       # TileContext kernels are CUDA Tile C++: elsewhere the compiler must say so (TC-E4010).
-      Tile*/opencl | Tile*/metal)
+      Tile*/opencl | Tile*/metal | Tile*/hip)
         bin/tcirviz --json "$f" --backend "$b" | python3 -c 'import json, sys; d = json.load(sys.stdin); sys.exit(0 if any(x["code"] == "TC-E4010" for x in d["diagnostics"]) else 1)' \
           && printf '%-16s %-7s ok (TC-E4010: CUDA only)\n' "$(basename "$f" .java)" "$b" \
           || { printf '%-16s %-7s FAILED: no TC-E4010\n' "$(basename "$f" .java)" "$b"; fail=1; } ;;
       # Device-side launches are CUDA Dynamic Parallelism: elsewhere the compiler must say so (TC-E4016).
-      DynamicParallelism*/opencl | DynamicParallelism*/metal)
+      DynamicParallelism*/opencl | DynamicParallelism*/metal | DynamicParallelism*/hip)
         bin/tcirviz --json "$f" --backend "$b" | python3 -c 'import json, sys; d = json.load(sys.stdin); sys.exit(0 if any(x["code"] == "TC-E4016" for x in d["diagnostics"]) else 1)' \
           && printf '%-16s %-7s ok (TC-E4016: CUDA only)\n' "$(basename "$f" .java)" "$b" \
           || { printf '%-16s %-7s FAILED: no TC-E4016\n' "$(basename "$f" .java)" "$b"; fail=1; } ;;
@@ -25,7 +25,7 @@ for f in src/main/resources/tcirviz/examples/*.java; do
   done
 done
 # A private array allocated in a loop is zeroed where its `new` runs (structured IR `zero <name>;`).
-for b in cuda opencl metal; do
+for b in cuda opencl metal hip; do
   n=$(bin/tcirviz --json src/main/resources/tcirviz/examples/PrivateArrays.java --backend "$b" | grep -oE 'zero (best|counts);' | sort -u | wc -l)
   [ "$n" -eq 2 ] && printf '%-16s %-7s ok (zero best, zero counts)\n' PrivateArrays "$b" \
     || { printf '%-16s %-7s FAILED: expected zero best/counts in the structured IR\n' PrivateArrays "$b"; fail=1; }
@@ -67,6 +67,14 @@ cuda = json.dumps([x for x in d["functions"][0]["snapshots"] if x["kind"] == "so
 ok = "ct::element_cast<__nv_fp8_e4m3>(ct::full<" in cuda and "ct::element_cast<float>(x) > (float) 0.3" in cuda
 print("%-16s %-7s %s" % ("TileFP8", "cuda", "ok (sm_90: FP8 through element_cast, scalar factor too)" if ok else "FAILED on sm_90: " + str([x["code"] for x in d.get("diagnostics", [])])))
 sys.exit(0 if ok else 1)' || fail=1
+# MathDx Tile: solver and FFT routines become cuSolverDx and cuFFTDx calls.
+for c in "choleskySolve:cusolverdx::tiles::cholesky_solve(" "fftRows:cufftdx::tiles::fft("; do
+  bin/tcirviz --json src/main/resources/tcirviz/examples/TileMathDx.java --backend cuda --method "${c%%:*}" | CALL="${c#*:}" python3 -c '
+import json, os, sys
+d = json.load(sys.stdin)
+sys.exit(0 if d["ok"] and os.environ["CALL"] in json.dumps([x for x in d["functions"][0]["snapshots"] if x["kind"] == "source"][-1]) else 1)' \
+    && printf '%-16s %-7s ok (%s calls %s))\n' TileMathDx cuda "${c%%:*}" "${c#*:}" || { printf '%-16s %-7s FAILED: no %s)\n' TileMathDx cuda "${c#*:}"; fail=1; }
+done
 # PTX and SASS (when this host has NVRTC and the CUDA toolkit): device code tied to Java lines, and the
 # resource usage cuobjdump reports (LocalMemoryMatmul's two 16 x 16 float tiles: 2048 bytes shared).
 python3 - <<'PY' || fail=1
@@ -114,7 +122,7 @@ seen_stages, seen_passes = set(), set()
 for f in sorted(glob.glob('src/main/resources/tcirviz/examples/*.java')):
     extra = ['--target', 'computeCapability=90'] if 'FP8' in f else []
     extra += ['--method', 'scaleRows'] if 'DynamicParallelism' in f else []
-    for b in ['cuda', 'opencl', 'metal']:
+    for b in ['cuda', 'opencl', 'metal', 'hip']:
         d = json.loads(subprocess.run(['bin/tcirviz', '--json', f, '--backend', b] + extra, capture_output=True, text=True).stdout)
         for fn in d.get('functions', []):
             for s in fn['snapshots']:
@@ -144,7 +152,8 @@ if [ -n "${CHROME:-}" ] && command -v node >/dev/null; then
   server=$!
   trap 'kill $server 2>/dev/null' EXIT
   for _ in $(seq 50); do curl -sf "http://127.0.0.1:$port/api/info" >/dev/null && break; sleep 0.2; done
-  node tools/ui-check.mjs "http://127.0.0.1:$port/" build/ui-check > build/ui-check.json
+  # WebSocket is behind a flag before Node 22.
+  node --experimental-websocket tools/ui-check.mjs "http://127.0.0.1:$port/" build/ui-check > build/ui-check.json
   python3 - <<'PY' || fail=1
 import json, sys
 r = json.load(open('build/ui-check.json'))

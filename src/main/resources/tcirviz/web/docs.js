@@ -67,7 +67,7 @@ export const STAGES = {
   },
   emit: {
     title: 'Target source',
-    what: 'The structured kernel printed in the target language (CUDA C++, OpenCL C, Metal). Comments give the Java line each statement came from.',
+    what: 'The structured kernel printed in the target language (CUDA C++, OpenCL C, Metal, HIP). Comments give the Java line each statement came from.',
   },
   ptx: {
     title: 'PTX',
@@ -84,6 +84,7 @@ export const PASSES = {
   'cfg-simplify': 'Simplifies the control-flow graph: merges straight-line blocks, removes empty blocks and branches on constants.',
   dce: 'Dead-code elimination: removes instructions whose results nobody uses and that have no side effect.',
   unroll: 'Fully unrolls loops with a small constant trip count.',
+  'unroll-hints': 'Marks [unroll] the loops with a constant trip count that are too large for TC to unroll itself. They stay rolled in the IR; CUDA code asks NVRTC to unroll them with #pragma unroll.',
   gvn: 'Global value numbering: an expression computed twice with the same operands is computed once and reused.',
   licm: 'Loop-invariant code motion: an expression that does not change inside a loop moves before the loop.',
   'float-narrowing': 'Float arithmetic Java writes in double (Math takes and returns double) done in float where the result is provably the same: (float) Math.sqrt(f), floor, ceil, abs, +, -, *, / of widened floats, and comparisons. Kernels then need no double precision.',
@@ -94,9 +95,10 @@ export const PASSES = {
 export const OPCODES = [
   ['const', 'A constant.'],
   ['add', 'Integer addition (wraps like Java).'], ['sub', 'Integer subtraction.'], ['mul', 'Integer multiplication.'],
+  ['div', 'Integer division as in Java: rounds towards zero.'], ['rem', 'Integer remainder as in Java: the sign of the dividend.'], ['neg', 'Integer negation.'],
   ['sdiv', 'Signed division (Java /).'], ['srem', 'Signed remainder (Java %).'],
   ['fadd', 'Floating-point addition.'], ['fsub', 'Floating-point subtraction.'], ['fmul', 'Floating-point multiplication.'], ['fdiv', 'Floating-point division.'],
-  ['shl', 'Shift left (the count is masked like Java).'], ['ashr', 'Arithmetic shift right (Java >>).'], ['lshr', 'Logical shift right (Java >>>).'],
+  ['shl', 'Shift left (the count is masked like Java).'], ['ashr', 'Arithmetic shift right (Java >>).'], ['ushr', 'Logical shift right (Java >>>).'], ['lshr', 'Logical shift right (Java >>>).'],
   ['and', 'Bitwise and.'], ['or', 'Bitwise or.'], ['xor', 'Bitwise xor.'],
   ['icmp', 'Integer comparison: slt/sle/sgt/sge are signed, eq/ne equality. The result is i1 (a boolean).'],
   ['fcmp', 'Floating-point comparison; o* comparisons are false when an operand is NaN, u* ones true.'],
@@ -106,6 +108,7 @@ export const OPCODES = [
   ['fext', 'Widen a float (to double, or half to float): exact.'], ['ftrunc', 'Narrow a float (double to float, float to half), rounded to nearest.'], ['bitcast', 'Reinterpret the bits.'],
   ['array.load', 'Read an element of a Java array (before ABI lowering).'], ['array.store', 'Write an element of a Java array.'], ['array.length', 'The length of an array.'],
   ['field.load', 'Read a field of an object argument.'], ['field.store', 'Write a field of an object argument.'],
+  ['ptr.index', 'The address of element i of an array: pointer plus an index in elements (after ABI lowering). Emitted as a[i].'],
   ['ptr.offset', 'Pointer plus a byte offset (after ABI lowering).'], ['load', 'Read memory at an address.'], ['store', 'Write memory at an address.'],
   ['alloca', 'A private or local (shared) array.'],
   ['call', 'A call; inlining removes them before code generation.'],

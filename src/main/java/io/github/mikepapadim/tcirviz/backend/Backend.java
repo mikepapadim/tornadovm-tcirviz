@@ -14,7 +14,7 @@ import java.util.ServiceLoader;
 import uk.ac.manchester.tornado.tc.ir.target.TargetCaps;
 
 /**
- * A code-generation target the visualiser can show. The built-in ones are CUDA, OpenCL and Metal;
+ * A code-generation target the visualiser can show. The built-in ones are CUDA, OpenCL, Metal and HIP;
  * more are added without changing the tool by implementing this interface and listing the class in
  * {@code META-INF/services/io.github.mikepapadim.tcirviz.backend.Backend} on the classpath.
  */
@@ -44,7 +44,7 @@ public interface Backend {
 
     /** The built-in targets followed by any found through {@link ServiceLoader}, by id. */
     static Map<String, Backend> all() {
-        var list = new ArrayList<Backend>(List.of(new Cuda(), new OpenCl(), new Metal()));
+        var list = new ArrayList<Backend>(List.of(new Cuda(), new OpenCl(), new Metal(), new Hip()));
         ServiceLoader.load(Backend.class).forEach(list::add);
         var map = new LinkedHashMap<String, Backend>();
         list.forEach(b -> map.put(b.id(), b));
@@ -94,7 +94,7 @@ public interface Backend {
         public TargetCaps caps(Map<String, String> o) {
             var base = TargetCaps.CUDA_SM89;
             int cc = Integer.parseInt(option(o, OPTIONS, "computeCapability"));
-            return new TargetCaps(TargetCaps.Dialect.CUDA, cc, option(o, OPTIONS, "fp64").equals("yes"), option(o, OPTIONS, "fp16").equals("yes"), base.arrayHeaderBytes(),
+            return new TargetCaps(TargetCaps.Dialect.CUDA, cc, option(o, OPTIONS, "fp64").equals("yes"), option(o, OPTIONS, "fp16").equals("yes"),
                     base.maxWorkGroupSize(), base.localMemoryBytes(), base.warpSize(), cc >= 80, 0);
         }
 
@@ -131,7 +131,7 @@ public interface Backend {
         @Override
         public TargetCaps caps(Map<String, String> o) {
             var base = TargetCaps.OPENCL_GENERIC;
-            return new TargetCaps(TargetCaps.Dialect.OPENCL, 0, option(o, OPTIONS, "fp64").equals("yes"), option(o, OPTIONS, "fp16").equals("yes"), base.arrayHeaderBytes(),
+            return new TargetCaps(TargetCaps.Dialect.OPENCL, 0, option(o, OPTIONS, "fp64").equals("yes"), option(o, OPTIONS, "fp16").equals("yes"),
                     base.maxWorkGroupSize(), base.localMemoryBytes(), base.warpSize(), false, 0);
         }
 
@@ -160,13 +160,50 @@ public interface Backend {
 
         @Override
         public TargetCaps caps(Map<String, String> o) {
-            var base = TargetCaps.OPENCL_GENERIC;
-            return new TargetCaps(TargetCaps.Dialect.METAL, 0, false, true, base.arrayHeaderBytes(), base.maxWorkGroupSize(), base.localMemoryBytes(), 32, false, 0);
+            return TargetCaps.METAL_APPLE;
         }
 
         @Override
         public String note() {
             return "Metal Shading Language with the TornadoVM kernel ABI (fast math, no fp64)";
+        }
+    }
+
+    /** AMD HIP C++ (hipRTC), as the TornadoVM HIP backend compiles it. */
+    final class Hip implements Backend {
+        private static final Map<String, List<String>> OPTIONS = ordered("arch", List.of("gfx942", "gfx90a", "gfx1100", "gfx1200"), "fp64", List.of("yes", "no"), "fp16", List.of("yes", "no"));
+
+        @Override
+        public String id() {
+            return "hip";
+        }
+
+        @Override
+        public String label() {
+            return "HIP";
+        }
+
+        @Override
+        public String language() {
+            return "cuda";
+        }
+
+        @Override
+        public Map<String, List<String>> options() {
+            return OPTIONS;
+        }
+
+        @Override
+        public TargetCaps caps(Map<String, String> o) {
+            var base = TargetCaps.HIP_GFX942;
+            var arch = option(o, OPTIONS, "arch");
+            int warp = arch.startsWith("gfx9") ? 64 : 32; // CDNA has 64-wide wavefronts, RDNA 32-wide ones by default
+            return TargetCaps.hip(arch, option(o, OPTIONS, "fp64").equals("yes"), option(o, OPTIONS, "fp16").equals("yes"), base.maxWorkGroupSize(), base.localMemoryBytes(), warp);
+        }
+
+        @Override
+        public String note() {
+            return "hipRTC C++; matrix-core paths depend on the architecture";
         }
     }
 }
